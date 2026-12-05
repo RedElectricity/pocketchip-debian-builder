@@ -62,6 +62,7 @@ pocketchip_wifi_hidden="${POCKETCHIP_WIFI_HIDDEN:-0}"
 pocketchip_touch_matrix="${POCKETCHIP_TOUCH_MATRIX:--1.2093 -0.0148 1.1011 -0.0078 -1.4173 1.1579 0 0 1}"
 pocketchip_touch_output="${POCKETCHIP_TOUCH_OUTPUT:-}"
 pocketchip_boot_to_i3="${POCKETCHIP_BOOT_TO_I3:-1}"
+pocketchip_keep_toolchain="${POCKETCHIP_KEEP_TOOLCHAIN:-0}"
 pocketchip_first_login_password_setup="${POCKETCHIP_FIRST_LOGIN_PASSWORD_SETUP:-auto}"
 pocketchip_asset_dir="${POCKETCHIP_ASSET_DIR:-$repo_root/.local/chip-assets}"
 pocketchip_bg_image="${POCKETCHIP_BG_IMAGE:-}"
@@ -259,6 +260,7 @@ validate_nonnegative_int POCKETCHIP_BOOT_SPLASH_HOLD "$pocketchip_boot_splash_ho
 validate_nonnegative_int POCKETCHIP_LOGIN_SPLASH_HOLD "$pocketchip_login_splash_hold"
 reject_newline POCKETCHIP_BROWSER "$pocketchip_browser"
 validate_bool POCKETCHIP_BOOT_TO_I3 "$pocketchip_boot_to_i3"
+validate_bool POCKETCHIP_KEEP_TOOLCHAIN "$pocketchip_keep_toolchain"
 validate_bool POCKETCHIP_GESTURES "$pocketchip_gestures"
 validate_bool POCKETCHIP_DARK_MODE "$pocketchip_dark_mode"
 validate_bool POCKETCHIP_NETWORK_TIME "$pocketchip_network_time"
@@ -1045,22 +1047,24 @@ fi
 # stays because x11-xserver-utils (xrdb) depends on it. This is about 90 MiB.
 # Only installed packages are purged because apt fails on names that the suite
 # does not carry at all (for example the -14 toolchain on a newer suite).
-toolchain_packages=(
-  build-essential gcc g++ gcc-14 g++-14 libgcc-14-dev libstdc++-14-dev
-  binutils binutils-common libbinutils make dpkg-dev
-  linux-libc-dev libc6-dev linux-headers-armmp "linux-headers-$version"
-  gcc-arm-linux-gnueabihf gcc-14-arm-linux-gnueabihf
-  binutils-arm-linux-gnueabihf
-)
-toolchain_installed=()
-for package in "${toolchain_packages[@]}"; do
-  if chroot "$rootfs" dpkg-query -W -f='${Status}' "$package" 2>/dev/null |
-    grep -q 'install ok installed'; then
-    toolchain_installed+=("$package")
+if [[ "$pocketchip_keep_toolchain" != 1 ]]; then
+  toolchain_packages=(
+    build-essential gcc g++ gcc-14 g++-14 libgcc-14-dev libstdc++-14-dev
+    binutils binutils-common libbinutils make dpkg-dev
+    linux-libc-dev libc6-dev linux-headers-armmp "linux-headers-$version"
+    gcc-arm-linux-gnueabihf gcc-14-arm-linux-gnueabihf
+    binutils-arm-linux-gnueabihf
+  )
+  toolchain_installed=()
+  for package in "${toolchain_packages[@]}"; do
+    if chroot "$rootfs" dpkg-query -W -f='${Status}' "$package" 2>/dev/null |
+      grep -q 'install ok installed'; then
+      toolchain_installed+=("$package")
+    fi
+  done
+  if ((${#toolchain_installed[@]} > 0)); then
+    chroot "$rootfs" apt-get purge -y --auto-remove "${toolchain_installed[@]}"
   fi
-done
-if ((${#toolchain_installed[@]} > 0)); then
-  chroot "$rootfs" apt-get purge -y --auto-remove "${toolchain_installed[@]}"
 fi
 chroot "$rootfs" apt-get clean
 rm -rf "$rootfs/var/lib/apt/lists"/*

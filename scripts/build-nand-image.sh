@@ -19,6 +19,7 @@ uboot_src="${UBOOT_SRC:-$upstreams_dir/u-boot-mainline}"
 formats="${NAND_FORMATS:-toshiba-4g-mlc hynix-8g-mlc toshiba-512m-slc}"
 keep_raw_ubi="${KEEP_RAW_UBI:-0}"
 nand_slc_mode="${NAND_SLC_MODE:-0}"
+nand_base_only="${NAND_BASE_ONLY:-0}"
 ubifs_compressor="${NAND_UBIFS_COMPRESSOR:-lzo}"
 
 # Raw NAND boot payload layout. Old CHIP U-Boot can boot from normal raw NAND,
@@ -34,6 +35,11 @@ raw_initrd_slot_bytes=$((16 * 1024 * 1024))
 case "$nand_slc_mode" in
   0|1) ;;
   *) printf 'error: NAND_SLC_MODE must be 0 or 1.\n' >&2; exit 2 ;;
+esac
+
+case "$nand_base_only" in
+  0|1) ;;
+  *) printf 'error: NAND_BASE_ONLY must be 0 or 1.\n' >&2; exit 2 ;;
 esac
 
 case "$ubifs_compressor" in
@@ -181,6 +187,7 @@ build_dtb() {
   local pocket_dtb="$out_dir/sun5i-r8-pocketchip-base.dtb"
   local out_dtb="$out_dir/sun5i-r8-chip-nand.dtb"
   local boot_offset_cells boot_size_cells ubi_offset_cells ubi_size_cells ubi_slc_mode_prop
+  local compatible
 
   boot_offset_cells="$(write_u64_cells "$raw_boot_start_bytes")"
   boot_size_cells="$(write_u64_cells "$raw_boot_size_bytes")"
@@ -191,13 +198,18 @@ build_dtb() {
     ubi_slc_mode_prop=$'\t\t\t\t\t\tslc-mode;'
   fi
 
-  cpp -nostdinc -undef -x assembler-with-cpp \
-    -I "$repo_root/dts" \
-    -I "$upstreams_dir/CHIP-linux/include" \
-    -I "$upstreams_dir/CHIP-dt-overlays/include" \
-    -I "$upstreams_dir/CHIP-dt-overlays" \
-    "$dtbo_source" "$pocket_pp"
-  dtc -@ -I dts -O dtb -o "$pocket_dtbo" "$pocket_pp"
+  if [[ "$nand_base_only" == 1 ]]; then
+    compatible='"nextthing,chip", "allwinner,sun5i-r8"'
+  else
+    compatible='"nextthing,pocketchip", "nextthing,chip", "allwinner,sun5i-r8"'
+    cpp -nostdinc -undef -x assembler-with-cpp \
+      -I "$repo_root/dts" \
+      -I "$upstreams_dir/CHIP-linux/include" \
+      -I "$upstreams_dir/CHIP-dt-overlays/include" \
+      -I "$upstreams_dir/CHIP-dt-overlays" \
+      "$dtbo_source" "$pocket_pp"
+    dtc -@ -I dts -O dtb -o "$pocket_dtbo" "$pocket_pp"
+  fi
 
   cpp -nostdinc -undef -x assembler-with-cpp \
     -I "$uboot_src/dts/upstream/src/arm/allwinner" \
@@ -205,14 +217,18 @@ build_dtb() {
     -I "$uboot_src/dts/upstream/include" \
     "$base_dts" "$base_pp"
   dtc -@ -I dts -O dtb -o "$base_dtb" "$base_pp"
-  fdtoverlay -i "$base_dtb" -o "$pocket_dtb" "$pocket_dtbo"
+  if [[ "$nand_base_only" == 1 ]]; then
+    cp "$base_dtb" "$pocket_dtb"
+  else
+    fdtoverlay -i "$base_dtb" -o "$pocket_dtb" "$pocket_dtbo"
+  fi
 
   cat > "$overlay" <<EOF
 /dts-v1/;
 /plugin/;
 
 / {
-	compatible = "nextthing,pocketchip", "nextthing,chip", "allwinner,sun5i-r8";
+	compatible = $compatible;
 
 	fragment@0 {
 		target = <&nfc>;

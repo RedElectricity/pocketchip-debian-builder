@@ -1,0 +1,22 @@
+# Bare CHIP development board: no desktop session, SSH and serial console only.
+
+# Compilers, headers, build systems and debuggers. build-rootfs keeps this
+# toolchain in the server variant (POCKETCHIP_KEEP_TOOLCHAIN=1).
+build-essential
+cmake
+meson
+ninja-build
+pkg-config
+autoconf
+automake
+libtool
+gdb
+gdbserver
+ltrace
+python3-dev
+python3-setuptools
+linux-headers-armmp
+device-tree-compiler
+
+# mDNS so the board is reachable as chip-server.local on a LAN.
+avahi-daemon

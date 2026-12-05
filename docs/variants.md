@@ -1,24 +1,25 @@
 # Image Variants
 
-This fork adds two prebuilt image flavours on top of the upstream builder. Both share the same Debian 13/trixie `armhf` rootfs, mainline U-Boot, FEL/USB boot path, Wi-Fi, Bluetooth, SSH, and the PocketCHIP power/lock helpers. They differ only in the desktop session and the device-tree overlay.
+This fork adds three prebuilt image flavours on top of the upstream builder. All share the same Debian 13/trixie `armhf` rootfs, mainline or legacy U-Boot, FEL boot path, Wi-Fi, Bluetooth, SSH, and the PocketCHIP power/lock helpers. They differ in the desktop session, the device-tree overlay and, for the server variant, the boot medium.
 
-| | PocketCHIP | Desktop CHIP |
-| --- | --- | --- |
-| Display | PocketCHIP LCD (pocketchip-v73 overlay) | CHIP HDMI adapter (dip-hdmi overlay) |
-| Session | LXDE (Openbox + lxpanel) with a touch-sized bottom panel | XFCE |
-| Fallback | `i3` still installed | none |
-| Extras | PICO-8 0.2.4, SunVox 2.1.4d (lofi), pocketchip-batt binary | PICO-8/SunVox not installed |
-| Keyboard | PocketCHIP matrix keymap and Fn layers | USB keyboard, default keymap |
+| | PocketCHIP | Desktop CHIP | Server CHIP |
+| --- | --- | --- | --- |
+| Display | PocketCHIP LCD (pocketchip-v73 overlay) | CHIP HDMI adapter (dip-hdmi overlay) | none, UART console |
+| Session | LXDE (Openbox + lxpanel) with a touch-sized bottom panel | XFCE | no desktop, SSH and serial getty |
+| Fallback | `i3` still installed | none | none |
+| Rootfs | USB/FEL image | USB/FEL image | NAND SLC installer |
+| Extras | PICO-8 0.2.4, SunVox 2.1.4d (lofi), pocketchip-batt binary | PICO-8/SunVox not installed | compilers, headers, debuggers |
+| Keyboard | PocketCHIP matrix keymap and Fn layers | USB keyboard, default keymap | USB/serial keyboard, default keymap |
 
 The image is a USB root filesystem: write it to a USB drive, put the drive in the CHIP USB host port, then boot the board through FEL with the matching U-Boot binary. Nothing is written to NAND.
 
-Both variants install the kernel from the base suite (trixie's 6.12 LTS). The 7.x kernel from `trixie-backports` is not usable here: its rewritten sunxi NAND driver misreads the SLC-mode UBI volume and boot hangs on a UBIFS ECC error, so the backports kernel stays opt-in. Set `KERNEL_SUITE` in the environment, or the `POCKETCHIP_KERNEL_SUITE` repository variable in Actions, to another suite such as `sid`; `none` explicitly selects the base suite's kernel. The base package set already includes `openssh-server` (enabled at boot), `openssh-client`, NetworkManager, `git`, `tmux`, `neovim`/`vim`, `curl`/`wget`, `htop`, `rsync`, `zstd`, `zip`/`unzip`, and the usual diagnostics.
+All variants install the kernel from the base suite (trixie's 6.12 LTS). The 7.x kernel from `trixie-backports` is not usable here: its rewritten sunxi NAND driver misreads the SLC-mode UBI volume and boot hangs on a UBIFS ECC error, so the backports kernel stays opt-in. Set `KERNEL_SUITE` in the environment, or the `POCKETCHIP_KERNEL_SUITE` repository variable in Actions, to another suite such as `sid`; `none` explicitly selects the base suite's kernel. The base package set already includes `openssh-server` (enabled at boot), `openssh-client`, NetworkManager, `git`, `tmux`, `neovim`/`vim`, `curl`/`wget`, `htop`, `rsync`, `zstd`, `zip`/`unzip`, and the usual diagnostics.
 
 To keep the NAND image small, packages are installed with dpkg path filters that drop `/usr/share/doc` (copyright files are kept) and all translations except English and the two Chinese locales. The filters are removed at the end of the build, so installing packages on the running device behaves normally. The image ships without SSH host keys: `pocketchip-ssh-hostkeys.service` runs `ssh-keygen -A` on first boot so every device gets its own identity. The build also removes the compiler toolchain left behind by the variant native builds, all device trees except the CHIP tree, and the unused `rtw89` firmware; the wallpaper is set with `xwallpaper` instead of `feh`, which avoids pulling in Ghostscript and its fonts. Since nothing on the device can compile, `/etc/pip.conf` sets `only-binary = :all:` so `pip` uses prebuilt wheels (armv7l where a project publishes them) and fails loudly instead of attempting a source build; pure-Python sdists can still be installed by passing `--no-binary :all:`.
 
 ## Building in GitHub Actions
 
-`.github/workflows/build.yml` builds both variants in parallel on `ubuntu-24.04` runners. Run it from **Actions → build images → Run workflow**; pick `both`, `pocketchip`, or `desktop`. Pushing a `v*` tag also builds both images and attaches them to the GitHub release.
+`.github/workflows/build.yml` builds the variants in parallel on `ubuntu-24.04` runners. Run it from **Actions → build images → Run workflow**; pick `both`, `pocketchip`, `desktop`, or `server`. Pushing a `v*` tag also builds all images and attaches the USB images to the GitHub release.
 
 Each job produces two artifacts:
 
@@ -71,7 +72,33 @@ sudo env SIZE_MB=4096 \
   ./scripts/build-usb-image.sh
 ```
 
+For the Server CHIP variant (bare board, no desktop), build the NAND SLC installer with the plain `sun5i-r8-chip` device tree. The variant keeps `build-essential`, the kernel headers and the debug tools instead of purging them after the image build:
+
+```sh
+./scripts/build-sunxi-tools-misc.sh
+./scripts/build-chip-mtd-utils.sh
+make uboot-legacy-mlc-pc-slc
+
+./scripts/variants/prepare-extras.sh server
+sudo env \
+  POCKETCHIP_EXTRA_PACKAGES="$(grep -vE '^[[:space:]]*(#|$)' configs/variants/server.packages | tr '\n' ' ')" \
+  POCKETCHIP_EXTRAS_DIR="$PWD/build/extras" \
+  POCKETCHIP_POST_INSTALL="$PWD/scripts/variants/server-post-install.sh" \
+  POCKETCHIP_BOOT_TO_I3=0 \
+  POCKETCHIP_AUTOLOGIN_TTY1=0 \
+  POCKETCHIP_KEEP_TOOLCHAIN=1 \
+  ./scripts/build-rootfs.sh
+
+sudo make nand-image-server-slc
+sudo make nand-rescue-initramfs-server-usb-slc
+```
+
+The server image boots to a serial getty and SSH, with hostname `chip-server`. NetworkManager starts without credentials; connect it over the UART console with `nmcli device wifi connect <SSID> password <PSK>`.
+
 ## Flashing
+
+The Server CHIP variant is NAND-only: write the `nand-server` installer with the rescue flow in `docs/nand.md`, not with the USB instructions below.
+
 
 1. Write the image to a USB drive (the CHIP boots the rootfs from it):
 

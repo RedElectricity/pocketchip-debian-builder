@@ -125,6 +125,14 @@ build/nand-slc/images/
   chip-400000-4000-500.ubi.sparse
 ```
 
+The Server CHIP variant uses the same SLC flow with the plain `sun5i-r8-chip`
+device tree. `make nand-image-server-slc` sets `NAND_BASE_ONLY=1`, skips the
+PocketCHIP LCD/touch/keyboard overlay, and writes to
+`build/nand-server-slc/images`. Its rescue targets are
+`nand-rescue-initramfs-server-slc`,
+`nand-rescue-initramfs-server-usb-slc`, and
+`nand-rescue-initramfs-server-wifi-slc`.
+
 `u-boot-dtb.bin` is kept for FEL execution from DRAM. `uboot-<erase>.bin` is
 the NAND second-stage image; prefer the mkimage-wrapped `u-boot-dtb.img` source
 so SPL reads the actual U-Boot length instead of a fixed raw 768 KiB window.

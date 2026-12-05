@@ -7,7 +7,7 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-variant="${1:?usage: prepare-extras.sh <pocketchip|desktop> [outdir]}"
+variant="${1:?usage: prepare-extras.sh <pocketchip|desktop|server> [outdir]}"
 out="${2:-$repo_root/build/extras}"
 
 batt_repo="${BATT_REPO:-https://github.com/aleh/pocketchip-batt.git}"
@@ -37,12 +37,19 @@ clone_repo() {
 }
 
 case "$variant" in
-  pocketchip|desktop) ;;
+  pocketchip|desktop|server) ;;
   *) die "unknown variant: $variant" ;;
 esac
 
 rm -rf "$out"
 mkdir -p "$out"
+
+if [[ "$variant" == server ]]; then
+  # The headless variant needs no downloaded assets; the post-install script
+  # only adjusts services and the base DTB is built by build-nand-image.sh.
+  printf 'prepared server extras in %s\n' "$out"
+  exit 0
+fi
 
 if [[ "$variant" == desktop ]]; then
   install -m 0755 "$repo_root/configs/variants/xinitrc-xfce" "$out/xinitrc-xfce"

@@ -10,7 +10,7 @@ NAND_FORMAT ?= toshiba-4g-mlc
 NAND_UBI_SUFFIX ?= 400000-4000-500
 
 .PHONY: check publish-check upstreams dtbo rootfs image uboot verify-uboot fel-boot fel-verify
-.PHONY: sunxi-tools-misc chip-mtd-utils nand-preflight uboot-legacy uboot-legacy-mlc-pc uboot-legacy-mlc-pc-slc uboot-nand nand-image nand-image-mlc-pc nand-image-mlc-pc-slc nand-rescue-initramfs-slc nand-rescue-initramfs-usb-slc nand-rescue-initramfs-wifi-slc nand-ubi-payload-slc nand-rescue-usb-payload-slc
+.PHONY: sunxi-tools-misc chip-mtd-utils nand-preflight uboot-legacy uboot-legacy-mlc-pc uboot-legacy-mlc-pc-slc uboot-nand nand-image nand-image-mlc-pc nand-image-mlc-pc-slc nand-image-server-slc nand-rescue-initramfs-slc nand-rescue-initramfs-usb-slc nand-rescue-initramfs-wifi-slc nand-rescue-initramfs-server-slc nand-rescue-initramfs-server-usb-slc nand-rescue-initramfs-server-wifi-slc nand-ubi-payload-slc nand-rescue-usb-payload-slc
 .PHONY: nand-probe-legacy nand-probe-legacy-serial nand-probe-legacy-mlc-pc nand-probe-mainline nand-flash-chip-tools-slc nand-flash-chip-tools-assets-slc nand-flash-legacy nand-flash-legacy-slc nand-flash-bootloader-slc nand-rescue-install-slc nand-rescue-install-usb-slc nand-rescue-install-wifi-slc nand-verify
 
 check:
@@ -82,6 +82,15 @@ nand-image-mlc-pc-slc:
 	  NAND_IMAGE_DIR=$(CURDIR)/build/nand-slc/images \
 	  ./scripts/build-nand-image.sh
 
+nand-image-server-slc:
+	sudo env NAND_UBOOT_DIR=$(CURDIR)/build/u-boot-legacy-mlc-pc-slc \
+	  NAND_FORMATS=toshiba-4g-mlc \
+	  NAND_SLC_MODE=1 \
+	  NAND_BASE_ONLY=1 \
+	  NAND_BUILD_DIR=$(CURDIR)/build/nand-server-slc \
+	  NAND_IMAGE_DIR=$(CURDIR)/build/nand-server-slc/images \
+	  ./scripts/build-nand-image.sh
+
 nand-rescue-initramfs-slc:
 	sudo env NAND_BUILD_DIR=$(CURDIR)/build/nand-slc \
 	  NAND_IMAGE_DIR=$(CURDIR)/build/nand-slc/images \
@@ -96,6 +105,23 @@ nand-rescue-initramfs-usb-slc:
 nand-rescue-initramfs-wifi-slc:
 	sudo env NAND_BUILD_DIR=$(CURDIR)/build/nand-slc \
 	  NAND_IMAGE_DIR=$(CURDIR)/build/nand-slc/images \
+	  NAND_RESCUE_SOURCE=wifi \
+	  ./scripts/build-nand-rescue-initramfs.sh
+
+nand-rescue-initramfs-server-slc:
+	sudo env NAND_BUILD_DIR=$(CURDIR)/build/nand-server-slc \
+	  NAND_IMAGE_DIR=$(CURDIR)/build/nand-server-slc/images \
+	  ./scripts/build-nand-rescue-initramfs.sh
+
+nand-rescue-initramfs-server-usb-slc:
+	sudo env NAND_BUILD_DIR=$(CURDIR)/build/nand-server-slc \
+	  NAND_IMAGE_DIR=$(CURDIR)/build/nand-server-slc/images \
+	  NAND_RESCUE_SOURCE=usb \
+	  ./scripts/build-nand-rescue-initramfs.sh
+
+nand-rescue-initramfs-server-wifi-slc:
+	sudo env NAND_BUILD_DIR=$(CURDIR)/build/nand-server-slc \
+	  NAND_IMAGE_DIR=$(CURDIR)/build/nand-server-slc/images \
 	  NAND_RESCUE_SOURCE=wifi \
 	  ./scripts/build-nand-rescue-initramfs.sh
 

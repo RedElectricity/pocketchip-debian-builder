@@ -1,10 +1,11 @@
 name: build images
 
-# Builds the same Debian trixie armhf rootfs in two flavours:
+# Builds the same Debian trixie armhf rootfs in three flavours:
 #   pocketchip - LXDE desktop, PICO-8, SunVox, optional toolkits
 #   desktop    - XFCE on the CHIP HDMI adapter
-# Both produce a USB/FEL-bootable ext4 image plus the U-Boot binary and DTBs
-# needed to boot it.
+#   server     - headless bare-CHIP development board (SSH + serial console)
+# pocketchip and desktop produce a USB/FEL-bootable ext4 image; server builds
+# the NAND SLC installer with the plain CHIP device tree.
 
 on:
   workflow_dispatch:
@@ -16,6 +17,7 @@ on:
           - both
           - pocketchip
           - desktop
+          - server
         default: both
       with_nand:
         description: Also build the experimental NAND SLC installer (PocketCHIP)
@@ -57,7 +59,7 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           if [ "$EVENT" != "workflow_dispatch" ] || [ "${VARIANT:-both}" = "both" ]; then
-            echo 'value={"include":[{"variant":"pocketchip"},{"variant":"desktop"}]}' >> "$GITHUB_OUTPUT"
+            echo 'value={"include":[{"variant":"pocketchip"},{"variant":"desktop"},{"variant":"server"}]}' >> "$GITHUB_OUTPUT"
           else
             printf 'value={"include":[{"variant":"%s"}]}\n' "$VARIANT" >> "$GITHUB_OUTPUT"
           fi
@@ -119,9 +121,11 @@ jobs:
         run: ./scripts/fetch-upstreams.sh
 
       - name: Build mainline U-Boot
+        if: matrix.variant != 'server'
         run: ./scripts/build-mainline-uboot.sh
 
       - name: Build device tree
+        if: matrix.variant != 'server'
         run: |
           if [ "$VARIANT" = pocketchip ]; then
             ./scripts/build-pocketchip-dtbo.sh
@@ -138,7 +142,16 @@ jobs:
       - name: Build rootfs
         run: |
           extra="$(grep -vE '^[[:space:]]*(#|$)' "configs/variants/${VARIANT}.packages" | tr '\n' ' ')"
+          variant_env=()
+          if [ "$VARIANT" = server ]; then
+            variant_env=(
+              POCKETCHIP_BOOT_TO_I3=0
+              POCKETCHIP_AUTOLOGIN_TTY1=0
+              POCKETCHIP_KEEP_TOOLCHAIN=1
+            )
+          fi
           sudo env \
+            "${variant_env[@]}" \
             KERNEL_SUITE="$KERNEL_SUITE" \
             POCKETCHIP_EXTRA_PACKAGES="$extra" \
             POCKETCHIP_EXTRAS_DIR="$PWD/build/extras" \
@@ -150,6 +163,7 @@ jobs:
             ./scripts/build-rootfs.sh
 
       - name: Build USB image
+        if: matrix.variant != 'server'
         run: |
           image="$PWD/build/images/${VARIANT}-debian-trixie-armhf.img"
           if [ "$VARIANT" = pocketchip ]; then
@@ -169,50 +183,60 @@ jobs:
           fi
 
       - name: Install NAND host tooling
-        if: matrix.variant == 'pocketchip' && inputs.with_nand
+        if: (matrix.variant == 'pocketchip' && inputs.with_nand) || matrix.variant == 'server'
         run: |
           sudo apt-get install -y --no-install-recommends \
             android-sdk-libsparse-utils autoconf automake cpio gcc-arm-linux-gnueabi \
             liblzo2-dev libtool mtd-utils pkg-config ripgrep uuid-dev zlib1g-dev
 
       - name: Build NAND host tools
-        if: matrix.variant == 'pocketchip' && inputs.with_nand
+        if: (matrix.variant == 'pocketchip' && inputs.with_nand) || matrix.variant == 'server'
         run: |
           ./scripts/build-sunxi-tools-misc.sh
           ./scripts/build-chip-mtd-utils.sh
 
       - name: Build legacy NAND U-Boot
-        if: matrix.variant == 'pocketchip' && inputs.with_nand
+        if: (matrix.variant == 'pocketchip' && inputs.with_nand) || matrix.variant == 'server'
         run: make uboot-legacy-mlc-pc-slc
 
       - name: Build NAND SLC installer image
-        if: matrix.variant == 'pocketchip' && inputs.with_nand
-        run: sudo make nand-image-mlc-pc-slc
+        if: (matrix.variant == 'pocketchip' && inputs.with_nand) || matrix.variant == 'server'
+        run: |
+          if [ "$VARIANT" = server ]; then
+            sudo make nand-image-server-slc
+          else
+            sudo make nand-image-mlc-pc-slc
+          fi
 
       # U-Boot's fastboot/bad-block path occasionally leaves one uncorrectable
       # page in the UBI image. The rescue initramfs rewrites UBI from Linux
       # with ubiformat and is the reliable install path.
       - name: Build NAND rescue initramfs
-        if: matrix.variant == 'pocketchip' && inputs.with_nand
+        if: (matrix.variant == 'pocketchip' && inputs.with_nand) || matrix.variant == 'server'
         env:
           RESCUE_SOURCE: ${{ inputs.rescue_source || 'usb' }}
         run: |
+          prefix=nand-rescue-initramfs
+          if [ "$VARIANT" = server ]; then
+            prefix=nand-rescue-initramfs-server
+          fi
           case "$RESCUE_SOURCE" in
-            usb) target=nand-rescue-initramfs-usb-slc ;;
-            wifi) target=nand-rescue-initramfs-wifi-slc ;;
-            *) target=nand-rescue-initramfs-slc ;;
+            usb) target="$prefix-usb-slc" ;;
+            wifi) target="$prefix-wifi-slc" ;;
+            *) target="$prefix-slc" ;;
           esac
           sudo make "$target"
 
       - name: Upload NAND installer
-        if: matrix.variant == 'pocketchip' && inputs.with_nand
+        if: (matrix.variant == 'pocketchip' && inputs.with_nand) || matrix.variant == 'server'
         uses: actions/upload-artifact@v4
         with:
-          name: nand-pocketchip
-          path: build/nand-slc/images
+          name: nand-${{ matrix.variant }}
+          path: ${{ matrix.variant == 'server' && 'build/nand-server-slc/images' || 'build/nand-slc/images' }}
           retention-days: 14
 
       - name: Compress image
+        if: matrix.variant != 'server'
         run: |
           sudo chown -R "$(id -u):$(id -g)" build/images
           image="$(find build/images -maxdepth 1 -name '*.img' -print -quit)"
@@ -226,12 +250,15 @@ jobs:
           name: boot-${{ matrix.variant }}
           path: |
             build/u-boot-mainline/u-boot-sunxi-with-spl.bin
+            build/u-boot-legacy-mlc-pc-slc/u-boot-dtb.bin
+            build/u-boot-legacy-mlc-pc-slc/spl/sunxi-spl.bin
             build/dtbo/*.dtb
             build/dtbo/*.dtbo
           if-no-files-found: warn
           retention-days: 14
 
       - name: Upload image
+        if: matrix.variant != 'server'
         uses: actions/upload-artifact@v4
         with:
           name: image-${{ matrix.variant }}
@@ -242,7 +269,7 @@ jobs:
           retention-days: 14
 
       - name: Attach to release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') && matrix.variant != 'server'
         uses: softprops/action-gh-release@v2
         with:
           files: |
