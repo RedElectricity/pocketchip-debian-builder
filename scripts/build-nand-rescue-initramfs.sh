@@ -331,6 +331,7 @@ ctrl_interface=/run/wpa_supplicant
 network={
   ssid="$ssid"
   psk="$psk"
+  scan_ssid=1
 }
 WPACONF
   else
@@ -339,6 +340,7 @@ ctrl_interface=/run/wpa_supplicant
 network={
   ssid="$ssid"
   key_mgmt=NONE
+  scan_ssid=1
 }
 WPACONF
   fi
