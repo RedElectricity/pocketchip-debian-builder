@@ -150,13 +150,14 @@
 			touchscreen-inverted-y;
 			allwinner,ts-attached;
 			/*
-			 * The resistive panel is noisy on lift-off: a stray
-			 * sample can throw the pointer to a corner. Type 3 is
-			 * the strongest hardware filter (16-sample average)
-			 * supported by sun4i-ts; it trades a little latency
-			 * for a stable pointer.
+			 * Type 3 is the strongest hardware filter (16-sample
+			 * average), but the delay is large enough that a tap
+			 * or a fast drag starts from the previous averaged
+			 * position. Type 1 (the driver default, 4-sample
+			 * average) keeps the pointer close to the finger and
+			 * still removes most of the panel noise.
 			 */
-			allwinner,filter-type = <3>;
+			allwinner,filter-type = <1>;
 		};
 	};
 

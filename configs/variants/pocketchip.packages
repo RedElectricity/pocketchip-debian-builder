@@ -37,6 +37,8 @@ scrot
 wmctrl
 xarchiver
 x11-utils
+xinput
+xinput-calibrator
 xpad
 zathura
 zathura-pdf-poppler

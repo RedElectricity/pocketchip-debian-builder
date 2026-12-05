@@ -44,6 +44,7 @@ PocketCHIP touch presets
 11 swap-xy-invert-y
 12 learn-edges
 13 status
+14 four-point calibration (xinput-calibrator)
 
 Choose a preset number:
 EOF
@@ -62,6 +63,7 @@ EOF
     11) printf '%s\n' swap-xy-invert-y ;;
     12) printf '%s\n' learn-edges ;;
     13) printf '%s\n' status ;;
+    14) printf '%s\n' four-point ;;
     *) printf 'invalid choice\n' >&2; exit 2 ;;
   esac
 }
@@ -119,6 +121,102 @@ persist_matrix() {
   else
     printf 'not root and sudo is missing; matrix was not persisted\n' >&2
   fi
+}
+
+apply_matrix_now() {
+  new_matrix="$1"
+  ids="$(xinput list --id-only "$device" 2>/dev/null || true)"
+  [ -n "$ids" ] || return 1
+  for id in $ids; do
+    xinput set-mode "$id" ABSOLUTE 2>/dev/null || true
+    if xinput list-props "$id" | grep -q 'libinput Calibration Matrix'; then
+      # shellcheck disable=SC2086
+      xinput set-prop "$id" 'libinput Calibration Matrix' $new_matrix
+    else
+      # shellcheck disable=SC2086
+      xinput set-prop "$id" 'Coordinate Transformation Matrix' $new_matrix
+    fi
+  done
+}
+
+four_point_calibrate() {
+  command -v xinput_calibrator >/dev/null 2>&1 || {
+    printf 'xinput-calibrator is not installed\n' >&2
+    exit 1
+  }
+
+  ids="$(xinput list --id-only "$device" 2>/dev/null || true)"
+  [ -n "$ids" ] || {
+    printf 'touch device not found: %s\n' "$device" >&2
+    exit 1
+  }
+
+  old_matrix="${POCKETCHIP_TOUCH_MATRIX:--1.2093 -0.0148 1.1011 -0.0078 -1.4173 1.1579 0 0 1}"
+  out="$(mktemp /tmp/pocketchip-calibrate.XXXXXX)"
+  log="$(mktemp /tmp/pocketchip-calibrate.XXXXXX.log)"
+
+  # xinput-calibrator reads pointer events that libinput has already
+  # transformed. Reset the matrix so the four taps sample raw positions.
+  printf 'Resetting the matrix for raw sampling...\n'
+  apply_matrix_now '1 0 0 0 1 0 0 0 1' || true
+
+  # Debian's xinput-calibrator still emits evdev Min/Max options for a
+  # libinput device (Debian #1025974). Collect those values and translate
+  # them into the libinput calibration matrix ourselves.
+  xinput_calibrator --device "$device" --output-type xorg.conf.d \
+    >"$out" 2>"$log" || true
+
+  if ! grep -q 'Option.*"MinX"' "$out"; then
+    apply_matrix_now "$old_matrix" || true
+    printf 'xinput-calibrator did not produce a calibration.\n' >&2
+    printf 'Log: %s\n' "$log" >&2
+    sed -n '1,20p' "$log" >&2 || true
+    rm -f "$out"
+    exit 1
+  fi
+
+  matrix="$(awk '
+    $1 == "Option" {
+      key = $2; gsub(/"/, "", key)
+      val = $3; gsub(/"/, "", val)
+      if (key == "MinX") minx = val + 0
+      else if (key == "MaxX") maxx = val + 0
+      else if (key == "MinY") miny = val + 0
+      else if (key == "MaxY") maxy = val + 0
+      else if (key == "SwapXY") swap = val + 0
+      else if (key == "InvertX") invx = val + 0
+      else if (key == "InvertY") invy = val + 0
+    }
+    END {
+      if (minx == "" || maxx == "" || miny == "" || maxy == "") exit 1
+      if (maxx == minx || maxy == miny) exit 1
+      sx = 4095 / (maxx - minx); bx = -minx / (maxx - minx)
+      sy = 4095 / (maxy - miny); by = -miny / (maxy - miny)
+      if (swap) {
+        if (invx) { sy = -sy; by = 1 - by }
+        if (invy) { sx = -sx; bx = 1 - bx }
+        printf "0 %.6f %.6f %.6f 0 %.6f 0 0 1\n", sy, by, sx, bx
+      } else {
+        if (invx) { sx = -sx; bx = 1 - bx }
+        if (invy) { sy = -sy; by = 1 - by }
+        printf "%.6f 0 %.6f 0 %.6f %.6f 0 0 1\n", sx, bx, sy, by
+      }
+    }
+  ' "$out")" || {
+    apply_matrix_now "$old_matrix" || true
+    printf 'could not parse the xinput-calibrator output\n' >&2
+    rm -f "$out"
+    exit 1
+  }
+
+  persist_matrix "$matrix"
+  apply_matrix_now "$matrix" || {
+    printf 'could not apply the new matrix\n' >&2
+    exit 1
+  }
+  printf 'calibrated matrix: %s\n' "$matrix"
+  printf 'xinput-calibrator log: %s\n' "$log"
+  rm -f "$out"
 }
 
 learn_edges() {
@@ -224,6 +322,11 @@ if [ "$preset" = learn-edges ]; then
   exit 0
 fi
 
+if [ "$preset" = four-point ] || [ "$preset" = calibrate ]; then
+  four_point_calibrate
+  exit 0
+fi
+
 if [ "$preset" = status ]; then
   xinput list "$device" || true
   ids="$(xinput list --id-only "$device" 2>/dev/null || true)"
@@ -235,7 +338,7 @@ if [ "$preset" = status ]; then
 fi
 
 matrix="$(matrix_for "$preset")" || {
-  printf 'usage: %s [apply|stylus|edge-fit|identity|invert-x|invert-y|invert-xy|edge-fit-x|edge-fit-y|edge-fit-strong|swap-xy|swap-xy-invert-x|swap-xy-invert-y|learn-edges|status|menu]\n' "$0" >&2
+  printf 'usage: %s [apply|stylus|edge-fit|identity|invert-x|invert-y|invert-xy|edge-fit-x|edge-fit-y|edge-fit-strong|swap-xy|swap-xy-invert-x|swap-xy-invert-y|learn-edges|four-point|status|menu]\n' "$0" >&2
   exit 2
 }
 

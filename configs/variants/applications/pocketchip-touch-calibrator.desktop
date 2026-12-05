@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Touch Calibration
+Comment=Calibrate the touchscreen with four on-screen taps
+Exec=pocketchip-touch-calibrate four-point
+Icon=input-tablet
+Terminal=false
+Categories=Settings;HardwareSettings;
