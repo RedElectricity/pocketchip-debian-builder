@@ -41,6 +41,8 @@ threshold="${POCKETCHIP_GESTURE_THRESHOLD:-42}"
 timeout_ms="${POCKETCHIP_GESTURE_TIMEOUT_MS:-700}"
 leniency="${POCKETCHIP_GESTURE_LENIENCY:-25}"
 
+# lisgd's libinput path context reads LIBINPUT_CALIBRATION_MATRIX from udev,
+# so these directions and edge zones are in physical screen coordinates.
 exec lisgd \
   -d "$device" \
   -w "$width" \

@@ -93,6 +93,23 @@ install -d -m 0755 "$home/.config/lxsession/LXDE"
 install -m 0644 "$extras/lxde/lxsession-autostart" \
   "$home/.config/lxsession/LXDE/autostart"
 
+# Xorg gets the touch matrix from its CalibrationMatrix option, but other
+# libinput clients (lisgd reads evdev through libinput) only see the udev
+# default. Keep both in sync so swipe directions and edge zones match the
+# physical screen.
+if [ -r /etc/default/pocketchip-touch ]; then
+  # shellcheck disable=SC1091
+  . /etc/default/pocketchip-touch
+  matrix6="$(printf '%s\n' "${POCKETCHIP_TOUCH_MATRIX:-}" |
+    awk '{print $1, $2, $3, $4, $5, $6}')"
+  if [ -n "$matrix6" ]; then
+    install -d -m 0755 /etc/udev/rules.d
+    cat > /etc/udev/rules.d/70-pocketchip-touch-calibration.rules <<EOF
+ACTION=="add|change", KERNEL=="event*", ATTRS{name}=="1c25000.rtp", ENV{LIBINPUT_CALIBRATION_MATRIX}="$matrix6"
+EOF
+  fi
+fi
+
 # --- PICO-8 -----------------------------------------------------------------
 install -d -m 0755 /usr/lib/pico-8
 cp -a "$extras/pico-8/." /usr/lib/pico-8/

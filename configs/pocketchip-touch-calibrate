@@ -108,11 +108,29 @@ EOF
   printf 'END %s\n' "$label" >> "$out"
 }
 
+sync_udev_matrix() {
+  new_matrix="$1"
+  matrix6="$(printf '%s\n' "$new_matrix" | awk '{print $1, $2, $3, $4, $5, $6}')"
+  rule=/etc/udev/rules.d/70-pocketchip-touch-calibration.rules
+  line="ACTION==\"add|change\", KERNEL==\"event*\", ATTRS{name}==\"1c25000.rtp\", ENV{LIBINPUT_CALIBRATION_MATRIX}=\"$matrix6\""
+
+  if [ -w "$rule" ] || [ -w "$(dirname "$rule")" ]; then
+    printf '%s\n' "$line" > "$rule"
+    udevadm control --reload-rules >/dev/null 2>&1 || true
+    udevadm trigger --action=change /sys/class/input/event0 >/dev/null 2>&1 || true
+  elif command -v sudo >/dev/null 2>&1; then
+    printf '%s\n' "$line" | sudo tee "$rule" >/dev/null
+    sudo udevadm control --reload-rules >/dev/null 2>&1 || true
+    sudo udevadm trigger --action=change /sys/class/input/event0 >/dev/null 2>&1 || true
+  fi
+}
+
 persist_matrix() {
   new_matrix="$1"
   target=/etc/default/pocketchip-touch
   if [ -w "$target" ]; then
     sed -i "s/^POCKETCHIP_TOUCH_MATRIX=.*/POCKETCHIP_TOUCH_MATRIX='$new_matrix'/" "$target"
+    sync_udev_matrix "$new_matrix"
     return
   fi
 
@@ -121,6 +139,7 @@ persist_matrix() {
   else
     printf 'not root and sudo is missing; matrix was not persisted\n' >&2
   fi
+  sync_udev_matrix "$new_matrix"
 }
 
 apply_matrix_now() {
