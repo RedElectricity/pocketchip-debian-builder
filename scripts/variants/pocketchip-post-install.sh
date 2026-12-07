@@ -89,6 +89,9 @@ install -m 0644 "$extras/lxde/lxsession-desktop.conf" \
   /etc/xdg/lxsession/LXDE/desktop.conf
 install -m 0644 "$extras/lxde/lxsession-autostart" \
   /etc/xdg/lxsession/LXDE/autostart
+install -d -m 0755 "$home/.config/lxsession/LXDE"
+install -m 0644 "$extras/lxde/lxsession-autostart" \
+  "$home/.config/lxsession/LXDE/autostart"
 
 # --- PICO-8 -----------------------------------------------------------------
 install -d -m 0755 /usr/lib/pico-8
@@ -147,7 +150,8 @@ EOF
 
 chown -R "$(id -u "$user"):$(id -g "$user")" \
   "$home/.config/lxpanel" "$home/.config/gtk-3.0" "$home/.config/pcmanfm" \
-  "$home/.config/openbox" "$home/Pictures" "$home/.gtkrc-2.0" "$home/.xinitrc"
+  "$home/.config/openbox" "$home/.config/lxsession" \
+  "$home/Pictures" "$home/.gtkrc-2.0" "$home/.xinitrc"
 
 rm -rf "$extras"
 

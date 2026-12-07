@@ -5,3 +5,4 @@
 # both ship /etc/xdg/autostart entries, which lxsession already runs.
 @lxpanel --profile LXDE
 @pcmanfm --desktop --profile LXDE
+@pocketchip-gestures
