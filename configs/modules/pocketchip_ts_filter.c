@@ -20,6 +20,8 @@
 #include <linux/mutex.h>
 #include <linux/of.h>
 #include <linux/of_address.h>
+#include <linux/of_platform.h>
+#include <linux/platform_device.h>
 
 #define TP_CTRL3		0x0c
 #define FILTER_TYPE_MASK	0x3
@@ -38,6 +40,25 @@ static struct device_node *ts_node(void)
 	if (!np)
 		np = of_find_compatible_node(NULL, NULL, "allwinner,sun4i-a10-ts");
 	return np;
+}
+
+static int ts_ready(void)
+{
+	struct device_node *np = ts_node();
+	struct platform_device *pdev;
+	int ret = -ENODEV;
+
+	if (!np)
+		return -ENODEV;
+
+	pdev = of_find_device_by_node(np);
+	of_node_put(np);
+	if (!pdev)
+		return -ENODEV;
+
+	ret = pdev->dev.driver ? 0 : -EPROBE_DEFER;
+	put_device(&pdev->dev);
+	return ret;
 }
 
 static int ts_apply(unsigned int type)
@@ -97,15 +118,25 @@ static int __init pocketchip_ts_filter_init(void)
 {
 	struct device_node *np;
 	struct resource res;
+	unsigned int i;
 	int ret;
 
 	/*
-	 * Moving the module after sun4i_ts in modprobe.d gives us a bound
-	 * driver.  request_module covers a manual insmod on a system where the
-	 * touch driver has not been loaded yet.
+	 * A softdep in modprobe.d loads sun4i_ts first; request_module covers
+	 * a manual insmod.  Wait for the driver to bind so its probe cannot
+	 * overwrite the filter we are about to set.
 	 */
 	(void)request_module("sun4i_ts");
-	msleep(100);
+	for (i = 0; i < 100; i++) {
+		ret = ts_ready();
+		if (ret == 0)
+			break;
+		msleep(20);
+	}
+	if (ret) {
+		pr_err("pocketchip-ts-filter: sun4i_ts is not bound: %d\n", ret);
+		return ret;
+	}
 
 	np = ts_node();
 	if (!np) {
