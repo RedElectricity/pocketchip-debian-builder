@@ -1,0 +1,32 @@
+#!/bin/sh
+# Change the sun4i_ts hardware filter while the system is running.
+#
+# The filter type is normally fixed by the boot DTB.  The pocketchip_ts_filter
+# module rewrites TP_CTRL3 so a new value can be tried without reflashing the
+# read-only NAND boot slot.  Type 3 is the strongest setting (16-sample median,
+# 8-sample average), type 1 the driver default (5-sample median, 3-sample
+# average).
+set -eu
+
+module=pocketchip_ts_filter
+param="/sys/module/$module/parameters/filter"
+
+if [ "$#" -ne 1 ]; then
+    echo "usage: pocketchip-touch-filter <0-3>" >&2
+    exit 2
+fi
+
+case "$1" in
+    0|1|2|3) ;;
+    *) echo "error: filter type must be 0, 1, 2 or 3" >&2; exit 2 ;;
+esac
+
+if [ ! -d "/sys/module/$module" ]; then
+    modprobe "$module" || {
+        echo "error: $module is not installed in this image" >&2
+        exit 1
+    }
+fi
+
+printf '%s\n' "$1" > "$param"
+printf 'touch filter type: %s\n' "$(cat "$param")"

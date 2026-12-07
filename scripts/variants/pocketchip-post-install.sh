@@ -102,12 +102,38 @@ install -m 0755 "$extras/sunvox/sunvox_lofi" /usr/local/bin/sunvox
 # Built here so the binary matches the image's libc/X11. The unit is installed
 # but left disabled: on a mainline kernel upower already reports the AXP209
 # battery, and this daemon writes to the same I2C device.
+kver="$(basename "$(ls -1 /boot/vmlinuz-* | sort -V | tail -1)")"
+kver="${kver#vmlinuz-}"
+[[ -n "$kver" ]] || { printf 'error: no kernel in /boot\n' >&2; exit 1; }
+
 apt-get update
 apt-get install -y --no-install-recommends build-essential libx11-dev libxext-dev
 gcc -std=gnu11 "$extras/batt/pocketchip-one.c" -lX11 -lXext \
   -o /usr/sbin/pocketchip-one
 chmod 0755 /usr/sbin/pocketchip-one
+
+# --- PocketCHIP touch filter ------------------------------------------------
+# sun4i_ts only reads allwinner,filter-type at probe time, and the boot DTB is
+# in a read-only NAND slot. This diagnostic module lets a running system try
+# filter types 0..3 without reflashing; it is not loaded by default.
+if apt-get install -y --no-install-recommends "linux-headers-$kver"; then
+  cat > "$extras/modules/Makefile" <<'EOF'
+obj-m += pocketchip_ts_filter.o
+EOF
+  make -C "/lib/modules/$kver/build" M="$extras/modules" modules
+  install -d "/lib/modules/$kver/updates"
+  install -m 0644 "$extras/modules/pocketchip_ts_filter.ko" \
+    "/lib/modules/$kver/updates/pocketchip_ts_filter.ko"
+  depmod -a "$kver"
+  install -m 0755 "$extras/pocketchip-touch-filter" \
+    /usr/local/bin/pocketchip-touch-filter
+else
+  printf 'warning: no kernel headers for %s; skipping touch filter module\n' \
+    "$kver" >&2
+fi
+
 apt-get purge -y build-essential libx11-dev libxext-dev
+apt-get purge -y "linux-headers-$kver" 2>/dev/null || true
 apt-get autoremove -y
 apt-get clean
 rm -rf /var/lib/apt/lists/*

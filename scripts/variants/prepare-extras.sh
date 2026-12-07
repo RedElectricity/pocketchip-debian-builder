@@ -89,6 +89,13 @@ install -m 0755 "$repo_root/configs/variants/pocketchip-screenshot" \
   "$out/bin/pocketchip-screenshot"
 cp -a "$repo_root/configs/variants/applications/." "$out/lxde/applications/"
 
+# Runtime touch-filter override, built against the image kernel in post-install.
+install -d "$out/modules"
+install -m 0644 "$repo_root/configs/modules/pocketchip_ts_filter.c" \
+  "$out/modules/pocketchip_ts_filter.c"
+install -m 0755 "$repo_root/configs/pocketchip-touch-filter" \
+  "$out/pocketchip-touch-filter"
+
 install -d "$out/bin"
 install -m 0755 "$repo_root/configs/variants/bin/pico-8" "$out/bin/pico-8"
 
