@@ -117,11 +117,11 @@ sync_udev_matrix() {
   if [ -w "$rule" ] || [ -w "$(dirname "$rule")" ]; then
     printf '%s\n' "$line" > "$rule"
     udevadm control --reload-rules >/dev/null 2>&1 || true
-    udevadm trigger --action=change /sys/class/input/event0 >/dev/null 2>&1 || true
+    udevadm trigger --action=change --subsystem-match=input >/dev/null 2>&1 || true
   elif command -v sudo >/dev/null 2>&1; then
     printf '%s\n' "$line" | sudo tee "$rule" >/dev/null
     sudo udevadm control --reload-rules >/dev/null 2>&1 || true
-    sudo udevadm trigger --action=change /sys/class/input/event0 >/dev/null 2>&1 || true
+    sudo udevadm trigger --action=change --subsystem-match=input >/dev/null 2>&1 || true
   fi
 }
 
